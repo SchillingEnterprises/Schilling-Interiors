@@ -16,10 +16,17 @@ function safeStoreUrl(value) {
   try { const url = new URL(value); return url.protocol === "https:" || url.hostname === "localhost"; }
   catch { return false; }
 }
+const STORE_RELEASE_GATES = Object.freeze([
+  "STORE_RELEASE_APPROVED",
+  "STORE_POLICIES_CONFIRMED",
+  "TAX_CONFIGURATION_CONFIRMED",
+  "STORE_RETURNS_PRIVACY_POLICIES_CONFIRMED",
+  "STORE_SHIPPING_FULFILLMENT_CONFIRMED",
+  "STORE_BACKUP_RESTORE_VERIFIED",
+  "STORE_END_TO_END_ACCEPTANCE_CONFIRMED"
+]);
 function catalogPublishingEnabled(env) {
-  return env.STORE_RELEASE_APPROVED === "true"
-    && env.STORE_POLICIES_CONFIRMED === "true"
-    && env.TAX_CONFIGURATION_CONFIRMED === "true";
+  return STORE_RELEASE_GATES.every(key => env[key] === "true");
 }
 function checkoutConfigured(env) {
   return env.STORE_CHECKOUT_ENABLED === "true"

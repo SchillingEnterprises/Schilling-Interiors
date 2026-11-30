@@ -88,6 +88,10 @@ jobs:
           config.vars.STORE_RELEASE_APPROVED = process.env.STORE_RELEASE_APPROVED === "true" ? "true" : "false";
           config.vars.STORE_POLICIES_CONFIRMED = process.env.STORE_POLICIES_CONFIRMED === "true" ? "true" : "false";
           config.vars.TAX_CONFIGURATION_CONFIRMED = process.env.TAX_CONFIGURATION_CONFIRMED === "true" ? "true" : "false";
+          config.vars.STORE_RETURNS_PRIVACY_POLICIES_CONFIRMED = process.env.STORE_RETURNS_PRIVACY_POLICIES_CONFIRMED === "true" ? "true" : "false";
+          config.vars.STORE_SHIPPING_FULFILLMENT_CONFIRMED = process.env.STORE_SHIPPING_FULFILLMENT_CONFIRMED === "true" ? "true" : "false";
+          config.vars.STORE_BACKUP_RESTORE_VERIFIED = process.env.STORE_BACKUP_RESTORE_VERIFIED === "true" ? "true" : "false";
+          config.vars.STORE_END_TO_END_ACCEPTANCE_CONFIRMED = process.env.STORE_END_TO_END_ACCEPTANCE_CONFIRMED === "true" ? "true" : "false";
           config.vars.STRIPE_AUTOMATIC_TAX = process.env.STRIPE_AUTOMATIC_TAX === "true" ? "true" : "false";
           config.vars.SHIPPING_ALLOWED_COUNTRIES = process.env.SHIPPING_ALLOWED_COUNTRIES;
           fs.writeFileSync("wrangler.deploy.jsonc", JSON.stringify(config, null, 2));

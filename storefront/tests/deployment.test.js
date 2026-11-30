@@ -74,3 +74,23 @@ test("production deployment requires explicit shipping scope and Stripe test cre
   assert.match(workflow, /config\.vars\.SHIPPING_ALLOWED_COUNTRIES = process\.env\.SHIPPING_ALLOWED_COUNTRIES;/);
   assert.doesNotMatch(workflow, /SHIPPING_ALLOWED_COUNTRIES = process\.env\.SHIPPING_ALLOWED_COUNTRIES \|\| "US"/);
 });
+
+
+test("runtime receives every release attestation and keeps each disabled by default", () => {
+  const gates = [
+    "STORE_RELEASE_APPROVED",
+    "STORE_POLICIES_CONFIRMED",
+    "TAX_CONFIGURATION_CONFIRMED",
+    "STORE_RETURNS_PRIVACY_POLICIES_CONFIRMED",
+    "STORE_SHIPPING_FULFILLMENT_CONFIRMED",
+    "STORE_BACKUP_RESTORE_VERIFIED",
+    "STORE_END_TO_END_ACCEPTANCE_CONFIRMED"
+  ];
+  for (const key of gates) {
+    assert.equal(wrangler.vars[key], "false", `${key} must default to false`);
+    assert.match(
+      workflow,
+      new RegExp(`config\\.vars\\.${key} = process\\.env\\.${key} === "true" \\? "true" : "false";`)
+    );
+  }
+});
