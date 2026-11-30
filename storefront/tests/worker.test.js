@@ -51,7 +51,9 @@ test("store checkout stays disabled until all operational gates are confirmed", 
   const base = {
     STORE_CHECKOUT_ENABLED: "true", STRIPE_SECRET_KEY: "sk_test_key", STRIPE_WEBHOOK_SECRET: "whsec_key",
     TURNSTILE_SECRET_KEY: "captcha-secret", TURNSTILE_SITE_KEY: "site-key", ADMIN_API_TOKEN: "x".repeat(40),
-    PUBLIC_STORE_URL: "https://shop.example.com", STORE_RELEASE_APPROVED: "true", STORE_POLICIES_CONFIRMED: "true", TAX_CONFIGURATION_CONFIRMED: "true"
+    PUBLIC_STORE_URL: "https://shop.example.com", STORE_RELEASE_APPROVED: "true", STORE_POLICIES_CONFIRMED: "true", TAX_CONFIGURATION_CONFIRMED: "true",
+    STORE_RETURNS_PRIVACY_POLICIES_CONFIRMED: "true", STORE_SHIPPING_FULFILLMENT_CONFIRMED: "true",
+    STORE_BACKUP_RESTORE_VERIFIED: "true", STORE_END_TO_END_ACCEPTANCE_CONFIRMED: "true"
   };
   assert.equal(catalogPublishingEnabled(base), true);
   assert.equal(checkoutConfigured(base), true);
@@ -61,6 +63,23 @@ test("store checkout stays disabled until all operational gates are confirmed", 
   assert.equal(checkoutConfigured({ ...base, STORE_POLICIES_CONFIRMED: "false" }), false);
   assert.equal(checkoutConfigured({ ...base, ADMIN_API_TOKEN: "short" }), false);
   assert.equal(checkoutConfigured({ ...base, PUBLIC_STORE_URL: "javascript:alert(1)" }), false);
+  const requiredGates = [
+    "STORE_RELEASE_APPROVED",
+    "STORE_POLICIES_CONFIRMED",
+    "TAX_CONFIGURATION_CONFIRMED",
+    "STORE_RETURNS_PRIVACY_POLICIES_CONFIRMED",
+    "STORE_SHIPPING_FULFILLMENT_CONFIRMED",
+    "STORE_BACKUP_RESTORE_VERIFIED",
+    "STORE_END_TO_END_ACCEPTANCE_CONFIRMED"
+  ];
+  for (const key of requiredGates) {
+    assert.equal(catalogPublishingEnabled({ ...base, [key]: "false" }), false, `${key} must block catalog publication`);
+    assert.equal(checkoutConfigured({ ...base, [key]: "false" }), false, `${key} must block checkout`);
+    const missing = { ...base };
+    delete missing[key];
+    assert.equal(catalogPublishingEnabled(missing), false, `${key} must be explicitly confirmed`);
+    assert.equal(checkoutConfigured(missing), false, `${key} must be explicitly confirmed`);
+  }
   assert.equal(checkoutConfigured({ ...base, STRIPE_SECRET_KEY: "sk_live_example" }), false);
 });
 
@@ -155,6 +174,10 @@ test("checkout rejects oversized declared Content-Length before reading the requ
     STORE_RELEASE_APPROVED: "true",
     STORE_POLICIES_CONFIRMED: "true",
     TAX_CONFIGURATION_CONFIRMED: "true",
+    STORE_RETURNS_PRIVACY_POLICIES_CONFIRMED: "true",
+    STORE_SHIPPING_FULFILLMENT_CONFIRMED: "true",
+    STORE_BACKUP_RESTORE_VERIFIED: "true",
+    STORE_END_TO_END_ACCEPTANCE_CONFIRMED: "true",
     STRIPE_SECRET_KEY: "sk_test_example",
     STRIPE_WEBHOOK_SECRET: "whsec_example",
     TURNSTILE_SECRET_KEY: "turnstile-secret",
@@ -188,6 +211,10 @@ test("checkout streams and cancels oversized JSON bodies without Content-Length"
     STORE_RELEASE_APPROVED: "true",
     STORE_POLICIES_CONFIRMED: "true",
     TAX_CONFIGURATION_CONFIRMED: "true",
+    STORE_RETURNS_PRIVACY_POLICIES_CONFIRMED: "true",
+    STORE_SHIPPING_FULFILLMENT_CONFIRMED: "true",
+    STORE_BACKUP_RESTORE_VERIFIED: "true",
+    STORE_END_TO_END_ACCEPTANCE_CONFIRMED: "true",
     STRIPE_SECRET_KEY: "sk_test_example",
     STRIPE_WEBHOOK_SECRET: "whsec_example",
     TURNSTILE_SECRET_KEY: "turnstile-secret",
@@ -595,7 +622,11 @@ test("unexpected worker failures return a generic error without exposing interna
       DB: db,
       STORE_RELEASE_APPROVED: "true",
       STORE_POLICIES_CONFIRMED: "true",
-      TAX_CONFIGURATION_CONFIRMED: "true"
+      TAX_CONFIGURATION_CONFIRMED: "true",
+      STORE_RETURNS_PRIVACY_POLICIES_CONFIRMED: "true",
+      STORE_SHIPPING_FULFILLMENT_CONFIRMED: "true",
+      STORE_BACKUP_RESTORE_VERIFIED: "true",
+      STORE_END_TO_END_ACCEPTANCE_CONFIRMED: "true"
     }
   );
 
@@ -638,7 +669,9 @@ test("public catalogue and product publishing stay locked until owner release ap
   assert.equal(writes, 0);
 
   const approved = await worker.fetch(new Request("https://shop.example.com/api/products"), {
-    DB: db, STORE_RELEASE_APPROVED: "true", STORE_POLICIES_CONFIRMED: "true", TAX_CONFIGURATION_CONFIRMED: "true"
+    DB: db, STORE_RELEASE_APPROVED: "true", STORE_POLICIES_CONFIRMED: "true", TAX_CONFIGURATION_CONFIRMED: "true",
+    STORE_RETURNS_PRIVACY_POLICIES_CONFIRMED: "true", STORE_SHIPPING_FULFILLMENT_CONFIRMED: "true",
+    STORE_BACKUP_RESTORE_VERIFIED: "true", STORE_END_TO_END_ACCEPTANCE_CONFIRMED: "true"
   });
   assert.equal(approved.status, 200);
   const body = await approved.json();
