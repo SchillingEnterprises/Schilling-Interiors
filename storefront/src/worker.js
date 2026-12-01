@@ -41,6 +41,12 @@ function checkoutConfigured(env) {
     && env.STORE_POLICIES_CONFIRMED === "true"
     && env.TAX_CONFIGURATION_CONFIRMED === "true";
 }
+function parseShippingCountries(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const entries = value.split(",").map((country) => country.trim().toUpperCase());
+  if (entries.length > 5 || entries.some((country) => !/^[A-Z]{2}$/.test(country))) return null;
+  return [...new Set(entries)];
+}
 function constantTimeEqual(left, right) {
   const a = encoder.encode(String(left)); const b = encoder.encode(String(right));
   let diff = a.length ^ b.length; const length = Math.max(a.length, b.length);
@@ -183,6 +189,8 @@ async function handleCheckout(request, env) {
     return { id: product.id, slug: product.slug, name: product.name, description: product.description, imageUrl: product.imageUrl, quantity: item.quantity, unitPriceCents: product.priceCents, shippingRequired: Boolean(product.shippingRequired) };
   });
   if (subtotal > 10000000) return json({ error: "Your cart total exceeds the supported checkout limit." }, 400);
+  const allowedShippingCountries = hasShipping ? parseShippingCountries(env.SHIPPING_ALLOWED_COUNTRIES) : [];
+  if (hasShipping && !allowedShippingCountries) return json({ error: "Shipping destination scope is not configured." }, 503);
   if (hasShipping && !env.STRIPE_SHIPPING_RATE_ID) return json({ error: "Shipping has not been configured for this store yet." }, 503);
   const orderId = crypto.randomUUID(); const requested = JSON.stringify(items.map((item) => ({ ...item, priceCents: byId.get(item.id).priceCents })));
   const insertOrder = env.DB.prepare("INSERT INTO orders (id, status, currency, subtotal_cents, items_json) SELECT ?, 'pending', 'usd', ?, ? WHERE NOT EXISTS (SELECT 1 FROM json_each(?) AS item LEFT JOIN products AS p ON p.id = json_extract(item.value, '$.id') WHERE p.id IS NULL OR p.active <> 1 OR p.price_cents <> json_extract(item.value, '$.priceCents') OR (p.inventory_quantity IS NOT NULL AND p.inventory_quantity < json_extract(item.value, '$.quantity'))) AND (SELECT COUNT(*) FROM products WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?))) = ?").bind(orderId, subtotal, JSON.stringify(snapshot), requested, requested, items.length);
@@ -202,7 +210,7 @@ async function handleCheckout(request, env) {
   form.set("cancel_url", new URL("/index.html?cancelled=1", storeUrl).toString());
   form.set("expires_at", String(Math.floor(Date.now() / 1000) + 1800));
   form.set("billing_address_collection", "auto");
-  (env.SHIPPING_ALLOWED_COUNTRIES || "US").split(",").map((value) => value.trim().toUpperCase()).filter(Boolean).slice(0, 5).forEach((country, index) => form.set("shipping_address_collection[allowed_countries][" + index + "]", country));
+  allowedShippingCountries.forEach((country, index) => form.set("shipping_address_collection[allowed_countries][" + index + "]", country));
   snapshot.forEach((item, index) => {
     form.set("line_items[" + index + "][price_data][currency]", "usd");
     form.set("line_items[" + index + "][price_data][unit_amount]", String(item.unitPriceCents));
@@ -540,4 +548,4 @@ export default {
     }
   }
 };
-export { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, linkStripeSession, publicOrderStatus, reserveOrderInventory, validPaidCheckoutSession, refundIdempotencyKey, refundPaymentIntentFromSession, safeAddressField, shippingAddressFromSession, validateFulfillmentUpdate, validateProduct, verifyStripeSignature };
+export { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, parseShippingCountries, linkStripeSession, publicOrderStatus, reserveOrderInventory, validPaidCheckoutSession, refundIdempotencyKey, refundPaymentIntentFromSession, safeAddressField, shippingAddressFromSession, validateFulfillmentUpdate, validateProduct, verifyStripeSignature };
