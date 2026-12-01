@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, linkStripeSession, publicOrderStatus, refundIdempotencyKey, refundPaymentIntentFromSession, reserveOrderInventory, safeAddressField, shippingAddressFromSession, validPaidCheckoutSession, validateFulfillmentUpdate, validateProduct, verifyStripeSignature } from "../src/worker.js";
+import { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, parseShippingCountries, linkStripeSession, publicOrderStatus, refundIdempotencyKey, refundPaymentIntentFromSession, reserveOrderInventory, safeAddressField, shippingAddressFromSession, validPaidCheckoutSession, validateFulfillmentUpdate, validateProduct, verifyStripeSignature } from "../src/worker.js";
 import { createHmac, randomUUID } from "node:crypto";
 
 function oversizedStreamingRequest(url, { chunkBytes, chunkCount, headers = {} }) {
@@ -535,6 +535,17 @@ test("fulfillment updates require safe HTTPS tracking and supported states", () 
   assert.throws(() => validateFulfillmentUpdate({ fulfillmentStatus: "refunded" }), /valid fulfillment status/);
 });
 
+
+test("shipping destination allowlists require explicit valid country codes", () => {
+  assert.deepEqual(parseShippingCountries("US"), ["US"]);
+  assert.deepEqual(parseShippingCountries("us, ca"), ["US", "CA"]);
+  assert.deepEqual(parseShippingCountries("US,US,CA"), ["US", "CA"]);
+  assert.equal(parseShippingCountries(undefined), null);
+  assert.equal(parseShippingCountries(""), null);
+  assert.equal(parseShippingCountries("US,"), null);
+  assert.equal(parseShippingCountries("USA"), null);
+  assert.equal(parseShippingCountries("US,CA,GB,AU,DE,FR"), null);
+});
 
 test("shipping address extraction requires the matching paid test checkout session", () => {
   const session = {
