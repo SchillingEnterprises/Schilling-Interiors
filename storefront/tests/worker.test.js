@@ -540,10 +540,15 @@ test("shipping destination allowlists require explicit valid country codes", () 
   assert.deepEqual(parseShippingCountries("US"), ["US"]);
   assert.deepEqual(parseShippingCountries("us, ca"), ["US", "CA"]);
   assert.deepEqual(parseShippingCountries("US,US,CA"), ["US", "CA"]);
+  assert.deepEqual(parseShippingCountries("US,CA,GB,AU,DE"), ["US", "CA", "GB", "AU", "DE"]);
   assert.equal(parseShippingCountries(undefined), null);
   assert.equal(parseShippingCountries(""), null);
   assert.equal(parseShippingCountries("US,"), null);
   assert.equal(parseShippingCountries("USA"), null);
+  assert.equal(parseShippingCountries("ZZ"), null);
+  assert.equal(parseShippingCountries("UK"), null);
+  assert.equal(parseShippingCountries("AS"), null);
+  assert.equal(parseShippingCountries("US,CC"), null);
   assert.equal(parseShippingCountries("US,CA,GB,AU,DE,FR"), null);
 });
 
