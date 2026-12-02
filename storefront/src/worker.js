@@ -1,6 +1,12 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const COLLECTIONS = new Set(["fashion", "interiors", "objects", "gifts"]);
 const encoder = new TextEncoder();
+// Stripe validates expires_at relative to session creation, not request start.
+// Add five minutes of transport/processing headroom above its 30-minute minimum.
+const STRIPE_CHECKOUT_SESSION_TTL_SECONDS = 35 * 60;
+function stripeCheckoutSessionExpiresAt(nowMilliseconds = Date.now()) {
+  return Math.floor(nowMilliseconds / 1000) + STRIPE_CHECKOUT_SESSION_TTL_SECONDS;
+}
 function json(data, status = 200) { return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS }); }
 function text(value, status = 400) { return new Response(value, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } }); }
 function secure(response) {
@@ -209,7 +215,7 @@ async function handleCheckout(request, env) {
   form.set("mode", "payment"); form.set("client_reference_id", orderId);
   form.set("success_url", new URL("/success.html?session_id={CHECKOUT_SESSION_ID}", storeUrl).toString());
   form.set("cancel_url", new URL("/index.html?cancelled=1", storeUrl).toString());
-  form.set("expires_at", String(Math.floor(Date.now() / 1000) + 1800));
+  form.set("expires_at", String(stripeCheckoutSessionExpiresAt()));
   form.set("billing_address_collection", "auto");
   allowedShippingCountries.forEach((country, index) => form.set("shipping_address_collection[allowed_countries][" + index + "]", country));
   snapshot.forEach((item, index) => {
@@ -554,4 +560,4 @@ export default {
     }
   }
 };
-export { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, parseShippingCountries, linkStripeSession, publicOrderStatus, reserveOrderInventory, validPaidCheckoutSession, refundIdempotencyKey, refundPaymentIntentFromSession, safeAddressField, shippingAddressFromSession, validateFulfillmentUpdate, canFulfillOrder, validateProduct, verifyStripeSignature };
+export { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, parseShippingCountries, linkStripeSession, publicOrderStatus, reserveOrderInventory, validPaidCheckoutSession, refundIdempotencyKey, refundPaymentIntentFromSession, safeAddressField, shippingAddressFromSession, validateFulfillmentUpdate, canFulfillOrder, validateProduct, verifyStripeSignature, stripeCheckoutSessionExpiresAt };
