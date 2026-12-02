@@ -365,6 +365,10 @@ function shippingAddressFromSession(session, orderId, sessionId) {
   };
 }
 
+function canFulfillOrder(order) {
+  return Boolean(order && order.status === "paid" && ["none", "failed"].includes(order.refundStatus));
+}
+
 function validateFulfillmentUpdate(input) {
   const fulfillmentStatus = typeof input.fulfillmentStatus === "string" ? input.fulfillmentStatus.trim() : "";
   const trackingCarrier = typeof input.trackingCarrier === "string" ? input.trackingCarrier.trim() : "";
@@ -467,9 +471,10 @@ async function adminRequest(request, env, path) {
   const fulfillmentMatch = path.match(/^\/api\/admin\/orders\/([0-9a-f-]{36})\/fulfillment$/i);
   if (fulfillmentMatch && request.method === "PATCH") {
     const update = validateFulfillmentUpdate(await readJson(request));
-    const current = await env.DB.prepare("SELECT status, fulfillment_status, tracking_carrier, tracking_number, tracking_url FROM orders WHERE id = ?").bind(fulfillmentMatch[1]).first();
+    const current = await env.DB.prepare("SELECT status, refund_status AS refundStatus, fulfillment_status, tracking_carrier, tracking_number, tracking_url FROM orders WHERE id = ?").bind(fulfillmentMatch[1]).first();
     if (!current) return json({ error: "Order not found." }, 404);
     if (current.status !== "paid") return json({ error: "Only paid orders can enter fulfillment." }, 409);
+    if (!canFulfillOrder(current)) return json({ error: "Fulfillment is blocked while a refund is pending or has succeeded." }, 409);
     const transitions = { unfulfilled: ["processing"], processing: ["shipped", "fulfilled"], shipped: ["fulfilled"], fulfilled: [] };
     if (update.fulfillmentStatus !== current.fulfillment_status && !transitions[current.fulfillment_status]?.includes(update.fulfillmentStatus)) {
       return json({ error: "That fulfillment status transition is not allowed." }, 409);
@@ -478,7 +483,7 @@ async function adminRequest(request, env, path) {
     const trackingNumber = update.trackingNumber || current.tracking_number || null;
     const trackingUrl = update.trackingUrl || current.tracking_url || null;
     if (update.fulfillmentStatus === "shipped" && (!carrier || !trackingNumber || !trackingUrl)) return json({ error: "Carrier, tracking number, and HTTPS tracking URL are required before marking an order shipped." }, 400);
-    const saved = await env.DB.prepare("UPDATE orders SET fulfillment_status = ?, tracking_carrier = ?, tracking_number = ?, tracking_url = ?, shipped_at = CASE WHEN ? = 'shipped' THEN COALESCE(shipped_at, datetime('now')) ELSE shipped_at END, fulfilled_at = CASE WHEN ? = 'fulfilled' THEN COALESCE(fulfilled_at, datetime('now')) ELSE fulfilled_at END, updated_at = datetime('now') WHERE id = ? AND status = 'paid' AND fulfillment_status = ?")
+    const saved = await env.DB.prepare("UPDATE orders SET fulfillment_status = ?, tracking_carrier = ?, tracking_number = ?, tracking_url = ?, shipped_at = CASE WHEN ? = 'shipped' THEN COALESCE(shipped_at, datetime('now')) ELSE shipped_at END, fulfilled_at = CASE WHEN ? = 'fulfilled' THEN COALESCE(fulfilled_at, datetime('now')) ELSE fulfilled_at END, updated_at = datetime('now') WHERE id = ? AND status = 'paid' AND fulfillment_status = ? AND refund_status IN ('none', 'failed')")
       .bind(update.fulfillmentStatus, carrier, trackingNumber, trackingUrl, update.fulfillmentStatus, update.fulfillmentStatus, fulfillmentMatch[1], current.fulfillment_status).run();
     if (saved.meta?.changes !== 1) return json({ error: "Order changed while saving. Reload and try again." }, 409);
     return json({ saved: true, fulfillmentStatus: update.fulfillmentStatus });
@@ -549,4 +554,4 @@ export default {
     }
   }
 };
-export { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, parseShippingCountries, linkStripeSession, publicOrderStatus, reserveOrderInventory, validPaidCheckoutSession, refundIdempotencyKey, refundPaymentIntentFromSession, safeAddressField, shippingAddressFromSession, validateFulfillmentUpdate, validateProduct, verifyStripeSignature };
+export { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, parseShippingCountries, linkStripeSession, publicOrderStatus, reserveOrderInventory, validPaidCheckoutSession, refundIdempotencyKey, refundPaymentIntentFromSession, safeAddressField, shippingAddressFromSession, validateFulfillmentUpdate, canFulfillOrder, validateProduct, verifyStripeSignature };

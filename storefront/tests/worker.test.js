@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, parseShippingCountries, linkStripeSession, publicOrderStatus, refundIdempotencyKey, refundPaymentIntentFromSession, reserveOrderInventory, safeAddressField, shippingAddressFromSession, validPaidCheckoutSession, validateFulfillmentUpdate, validateProduct, verifyStripeSignature } from "../src/worker.js";
+import { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, parseShippingCountries, linkStripeSession, publicOrderStatus, refundIdempotencyKey, refundPaymentIntentFromSession, reserveOrderInventory, safeAddressField, shippingAddressFromSession, validPaidCheckoutSession, validateFulfillmentUpdate, canFulfillOrder, validateProduct, verifyStripeSignature } from "../src/worker.js";
 import { createHmac, randomUUID } from "node:crypto";
 
 function oversizedStreamingRequest(url, { chunkBytes, chunkCount, headers = {} }) {
@@ -596,6 +596,16 @@ test("refunds require the matching paid test-mode Checkout Session and payment i
   assert.equal(refundIdempotencyKey("order-1"), "schilling-interiors-refund-order-1");
 });
 
+
+test("fulfillment is allowed only for paid orders without an unresolved or completed refund", () => {
+  assert.equal(canFulfillOrder({ status: "paid", refundStatus: "none" }), true);
+  assert.equal(canFulfillOrder({ status: "paid", refundStatus: "failed" }), true);
+  assert.equal(canFulfillOrder({ status: "paid", refundStatus: "pending" }), false);
+  assert.equal(canFulfillOrder({ status: "paid", refundStatus: "succeeded" }), false);
+  assert.equal(canFulfillOrder({ status: "pending", refundStatus: "none" }), false);
+  assert.equal(canFulfillOrder({ status: "paid" }), false);
+  assert.equal(canFulfillOrder(null), false);
+});
 
 test("public order status exposes only fulfillment and verified HTTPS tracking data", () => {
   const result = publicOrderStatus({
