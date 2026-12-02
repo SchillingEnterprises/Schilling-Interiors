@@ -705,3 +705,98 @@ test("public catalogue and product publishing stay locked until owner release ap
   assert.equal(body.products.length, 1);
   assert.equal(reads, 1);
 });
+
+
+test("admin fulfillment route blocks a pending refund before attempting a database update", async () => {
+  const worker = (await import("../src/worker.js")).default;
+  const token = "x".repeat(40);
+  const orderId = "11111111-1111-4111-8111-111111111111";
+  const attemptedUpdates = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => ({
+              status: "paid",
+              refundStatus: "pending",
+              fulfillment_status: "unfulfilled",
+              tracking_carrier: null,
+              tracking_number: null,
+              tracking_url: null
+            }),
+            run: async () => {
+              attemptedUpdates.push(sql);
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+
+  const response = await worker.fetch(
+    new Request("https://shop.example.com/api/admin/orders/" + orderId + "/fulfillment", {
+      method: "PATCH",
+      headers: {
+        authorization: "Bearer " + token,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ fulfillmentStatus: "processing" })
+    }),
+    { ADMIN_API_TOKEN: token, DB: db }
+  );
+
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /blocked while a refund is pending/i);
+  assert.equal(attemptedUpdates.length, 0);
+});
+
+test("admin fulfillment compare-and-set rejects a refund reserved after the initial order read", async () => {
+  const worker = (await import("../src/worker.js")).default;
+  const token = "x".repeat(40);
+  const orderId = "22222222-2222-4222-8222-222222222222";
+  let updateSql = "";
+  let updateArgs = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => ({
+              status: "paid",
+              refundStatus: "none",
+              fulfillment_status: "unfulfilled",
+              tracking_carrier: null,
+              tracking_number: null,
+              tracking_url: null
+            }),
+            run: async () => {
+              updateSql = sql;
+              updateArgs = args;
+              // Simulate a concurrent refund reservation changing the row after SELECT.
+              return { meta: { changes: 0 } };
+            }
+          };
+        }
+      };
+    }
+  };
+
+  const response = await worker.fetch(
+    new Request("https://shop.example.com/api/admin/orders/" + orderId + "/fulfillment", {
+      method: "PATCH",
+      headers: {
+        authorization: "Bearer " + token,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({ fulfillmentStatus: "processing" })
+    }),
+    { ADMIN_API_TOKEN: token, DB: db }
+  );
+
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /changed while saving/i);
+  assert.match(updateSql, /refund_status IN \('none', 'failed'\)/);
+  assert.equal(updateArgs.at(-1), "unfulfilled");
+});
