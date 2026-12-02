@@ -797,6 +797,6 @@ test("admin fulfillment compare-and-set rejects a refund reserved after the init
 
   assert.equal(response.status, 409);
   assert.match((await response.json()).error, /changed while saving/i);
-  assert.match(updateSql, /refund_status IN \\('none', 'failed'\\)/);
+  assert.match(updateSql, /refund_status IN \('none', 'failed'\)/);
   assert.equal(updateArgs.at(-1), "unfulfilled");
 });
