@@ -1,5 +1,7 @@
 # Schilling Interiors — Six-Collection Photo Archive
 
+[![CI](https://github.com/SchillingEnterprises/Schilling-Interiors/actions/workflows/pages.yml/badge.svg)](https://github.com/SchillingEnterprises/Schilling-Interiors/actions/workflows/pages.yml)
+
 A responsive, image-led static archive of six preserved brand collections from an earlier Schilling Interiors project.
 
 ## Browse the archive
@@ -55,3 +57,19 @@ See [SECURITY.md](SECURITY.md) for this repository's security, privacy, and resp
 ## Storefront implementation
 
 A separate Cloudflare Workers + D1 commerce application is being developed under [storefront/](./storefront/). It is not part of the public GitHub Pages archive. The storefront is intentionally not deployed and checkout remains disabled until production infrastructure, catalog rights, customer policies, tax/shipping configuration, and end-to-end payment tests are approved. See the storefront README for implementation and release gates.
+
+## Tech stack
+
+HTML · CSS · JavaScript · GitHub Pages photo archive.
+
+## Project structure
+
+`index.html` · `html/` collection pages · `styles/` · `scripts/` · `storefront/` (separate) · `tests/`.
+
+## Contributing
+
+Issues and pull requests are welcome. Keep changes small and reviewed, preserve historical/archival material unless a change explicitly targets it, never commit secrets or real `.env` values (use the example env file where one exists), and run the repository's existing checks before opening a pull request.
+
+## License
+
+Licensed under the [AGPL-3.0](LICENSE) license — see the `LICENSE` file for the full text.
