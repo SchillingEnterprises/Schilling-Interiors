@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, parseShippingCountries, linkStripeSession, publicOrderStatus, refundIdempotencyKey, refundPaymentIntentFromSession, reserveOrderInventory, safeAddressField, shippingAddressFromSession, validPaidCheckoutSession, validateFulfillmentUpdate, canFulfillOrder, validateProduct, verifyStripeSignature } from "../src/worker.js";
+import { catalogPublishingEnabled, checkoutConfigured, constantTimeEqual, parseShippingCountries, linkStripeSession, publicOrderStatus, refundIdempotencyKey, refundPaymentIntentFromSession, reserveOrderInventory, safeAddressField, shippingAddressFromSession, validPaidCheckoutSession, validateFulfillmentUpdate, canFulfillOrder, validateProduct, verifyStripeSignature, stripeCheckoutSessionExpiresAt } from "../src/worker.js";
 import { createHmac, randomUUID } from "node:crypto";
 
 function oversizedStreamingRequest(url, { chunkBytes, chunkCount, headers = {} }) {
@@ -799,4 +799,16 @@ test("admin fulfillment compare-and-set rejects a refund reserved after the init
   assert.match((await response.json()).error, /changed while saving/i);
   assert.match(updateSql, /refund_status IN \('none', 'failed'\)/);
   assert.equal(updateArgs.at(-1), "unfulfilled");
+});
+
+
+test("Stripe Checkout expiry leaves processing headroom above the 30-minute minimum", () => {
+  const requestStartedAt = Date.UTC(2026, 11, 2, 12, 0, 0) + 999;
+  const expiresAt = stripeCheckoutSessionExpiresAt(requestStartedAt);
+  const requestStartEpochSeconds = Math.floor(requestStartedAt / 1000);
+  const lifetimeSeconds = expiresAt - requestStartEpochSeconds;
+
+  assert.equal(lifetimeSeconds, 35 * 60);
+  assert.ok(lifetimeSeconds >= 30 * 60, "Expiry must satisfy Stripe's documented minimum");
+  assert.ok(lifetimeSeconds <= 24 * 60 * 60, "Expiry must stay within Stripe's documented maximum");
 });
