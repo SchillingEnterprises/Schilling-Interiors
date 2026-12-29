@@ -10,11 +10,26 @@ const checkoutMessage = document.getElementById("checkout-message");
 let products = []; let config = { checkoutEnabled: false, catalogEnabled: false, turnstileSiteKey: "" }; let captchaToken = ""; let widgetId = null;
 let cart = loadCart();
 function loadCart() {
-  try { const value = JSON.parse(localStorage.getItem("schilling-store-cart") || "[]"); return Array.isArray(value) ? value.filter((item) => typeof item.id === "string" && Number.isInteger(item.quantity) && item.quantity > 0 && item.quantity <= 10) : []; }
-  catch { return []; }
+  try {
+    const value = JSON.parse(localStorage.getItem("schilling-store-cart") || "[]");
+    if (!Array.isArray(value)) return [];
+    // Drop malformed entries and merge duplicate ids (clamped to the cap).
+    const byId = new Map();
+    for (const item of value) {
+      if (typeof item?.id !== "string" || !Number.isInteger(item.quantity)) continue;
+      const quantity = Math.min(10, (byId.get(item.id) ?? 0) + item.quantity);
+      if (quantity > 0) byId.set(item.id, quantity);
+    }
+    return [...byId].map(([id, quantity]) => ({ id, quantity }));
+  } catch { return []; }
 }
-function saveCart() { localStorage.setItem("schilling-store-cart", JSON.stringify(cart)); renderCart(); }
-function money(cents) { return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100); }
+function saveCart() {
+  try { localStorage.setItem("schilling-store-cart", JSON.stringify(cart)); }
+  catch { /* Storage may be unavailable (private mode); the bag still works in-memory. */ }
+  renderCart();
+}
+const moneyFormatter = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+function money(cents) { return moneyFormatter.format((Number(cents) || 0) / 100); }
 function addText(parent, tag, value, className) {
   const item = document.createElement(tag); item.textContent = value; if (className) item.className = className; parent.append(item); return item;
 }
@@ -29,7 +44,7 @@ function renderProducts() {
     const article = document.createElement("article"); article.className = "product-card";
     const image = document.createElement("img"); image.className = "product-image"; image.src = product.imageUrl; image.alt = product.name; image.loading = "lazy"; image.referrerPolicy = "no-referrer"; article.append(image);
     const copy = document.createElement("div"); copy.className = "product-copy";
-    addText(copy, "p", product.collection.toUpperCase(), "eyebrow"); addText(copy, "h3", product.name); addText(copy, "p", product.description);
+    addText(copy, "p", String(product.collection ?? "").toUpperCase(), "eyebrow"); addText(copy, "h3", product.name); addText(copy, "p", product.description);
     const bottom = document.createElement("div"); bottom.className = "product-bottom"; addText(bottom, "span", money(product.priceCents), "price");
     const button = addText(bottom, "button", product.inventoryQuantity === 0 ? "Sold out" : "Add to bag", "small-button");
     button.type = "button"; button.disabled = product.inventoryQuantity === 0; button.addEventListener("click", () => addToCart(product.id));
@@ -59,7 +74,10 @@ function changeQuantity(id, delta) {
 }
 async function initialize() {
   try {
-    const responses = await Promise.all([fetch("/api/config"), fetch("/api/products")]);
+    const responses = await Promise.all([
+      fetch("/api/config", { signal: AbortSignal.timeout(15_000) }),
+      fetch("/api/products", { signal: AbortSignal.timeout(15_000) }),
+    ]);
     if (responses.some((response) => !response.ok)) throw new Error("The store service is not connected yet.");
     config = await responses[0].json(); const data = await responses[1].json();
     const catalogEnabled = config.catalogEnabled === true && data.catalogEnabled !== false;
@@ -74,17 +92,21 @@ async function initialize() {
       widgetId = window.turnstile.render("#turnstile-widget", { sitekey: config.turnstileSiteKey, callback: (value) => { captchaToken = value; renderCart(); }, "expired-callback": () => { captchaToken = ""; renderCart(); }, "error-callback": () => { captchaToken = ""; renderCart(); } });
     }
     if (new URLSearchParams(location.search).get("cancelled") === "1") checkoutMessage.textContent = "Checkout was cancelled. Your bag is still here.";
-  } catch (error) { catalogStatus.textContent = "Store service not connected"; checkoutMessage.textContent = error.message; checkoutButton.disabled = true; }
+  } catch (error) { catalogStatus.textContent = "Store service not connected"; checkoutMessage.textContent = error instanceof Error ? error.message : "The store service is not connected yet."; checkoutButton.disabled = true; }
 }
 checkoutForm.addEventListener("submit", async (event) => {
   event.preventDefault(); if (!config.checkoutEnabled || !captchaToken || !cart.length) return;
   checkoutButton.disabled = true; checkoutMessage.textContent = "Preparing secure checkout…";
   try {
-    const response = await fetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: cart, email: document.getElementById("email").value.trim(), turnstileToken: captchaToken }) });
-    const data = await response.json(); if (!response.ok || !data.url) throw new Error(data.error || "Checkout could not be started.");
-    location.assign(data.url);
+    const response = await fetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: cart, email: document.getElementById("email")?.value.trim() ?? "", turnstileToken: captchaToken }), signal: AbortSignal.timeout(30_000) });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.url) throw new Error(data?.error || "Checkout could not be started.");
+    // Only follow an HTTPS checkout URL returned by our own API.
+    const checkoutUrl = new URL(data.url);
+    if (checkoutUrl.protocol !== "https:") throw new Error("Checkout could not be started.");
+    location.assign(checkoutUrl.toString());
   } catch (error) {
-    checkoutMessage.textContent = error.message; if (window.turnstile && widgetId !== null) window.turnstile.reset(widgetId); captchaToken = ""; renderCart();
+    checkoutMessage.textContent = error instanceof Error ? error.message : "Checkout could not be started."; if (window.turnstile && widgetId !== null) window.turnstile.reset(widgetId); captchaToken = ""; renderCart();
   }
 });
 initialize();

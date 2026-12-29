@@ -32,10 +32,11 @@ const STORE_RELEASE_GATES = Object.freeze([
   "STORE_END_TO_END_ACCEPTANCE_CONFIRMED"
 ]);
 function catalogPublishingEnabled(env) {
-  return STORE_RELEASE_GATES.every(key => env[key] === "true");
+  return Boolean(env) && STORE_RELEASE_GATES.every((key) => env[key] === "true");
 }
 function checkoutConfigured(env) {
-  return env.STORE_CHECKOUT_ENABLED === "true"
+  return Boolean(env)
+    && env.STORE_CHECKOUT_ENABLED === "true"
     && catalogPublishingEnabled(env)
     && typeof env.STRIPE_SECRET_KEY === "string"
     && env.STRIPE_SECRET_KEY.startsWith("sk_test_")
@@ -113,6 +114,7 @@ async function requireAdmin(request, env) {
   return Boolean(expected && expected.length >= 32 && supplied && constantTimeEqual(supplied, expected));
 }
 function validateProduct(input) {
+  input = input && typeof input === "object" ? input : {};
   const name = typeof input.name === "string" ? input.name.trim() : "";
   const slug = typeof input.slug === "string" ? input.slug.trim().toLowerCase() : "";
   const description = typeof input.description === "string" ? input.description.trim() : "";
@@ -132,13 +134,17 @@ function validateProduct(input) {
   return { name, slug, description, collection, imageUrl, priceCents, inventoryQuantity, shippingRequired: input.shippingRequired !== false, active: input.active === true };
 }
 async function verifyTurnstile(token, request, env) {
-  if (!env.TURNSTILE_SECRET_KEY || !token || token.length > 2048) return false;
+  if (!env.TURNSTILE_SECRET_KEY || typeof token !== "string" || !token || token.length > 2048) return false;
   const body = new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token });
   const ip = request.headers.get("CF-Connecting-IP"); if (ip) body.set("remoteip", ip);
-  const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
-  if (!response.ok) return false;
-  const result = await response.json();
-  return result.success === true && result.hostname === new URL(request.url).hostname;
+  try {
+    const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body, signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) return false;
+    const result = await response.json().catch(() => null);
+    return result?.success === true && result.hostname === new URL(request.url).hostname;
+  } catch {
+    return false; // Fail closed when the anti-bot service is unreachable.
+  }
 }
 function hex(buffer) { return [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, "0")).join(""); }
 async function verifyStripeSignature(payload, signature, secret) {
@@ -376,6 +382,7 @@ function canFulfillOrder(order) {
 }
 
 function validateFulfillmentUpdate(input) {
+  input = input && typeof input === "object" ? input : {};
   const fulfillmentStatus = typeof input.fulfillmentStatus === "string" ? input.fulfillmentStatus.trim() : "";
   const trackingCarrier = typeof input.trackingCarrier === "string" ? input.trackingCarrier.trim() : "";
   const trackingNumber = typeof input.trackingNumber === "string" ? input.trackingNumber.trim() : "";
@@ -400,7 +407,12 @@ async function adminRequest(request, env, path) {
   }
   if (request.method === "GET" && path === "/api/admin/orders") {
     const result = await env.DB.prepare("SELECT id, status, fulfillment_status AS fulfillmentStatus, tracking_carrier AS trackingCarrier, tracking_number AS trackingNumber, tracking_url AS trackingUrl, shipped_at AS shippedAt, fulfilled_at AS fulfilledAt, refund_status AS refundStatus, refund_id AS refundId, refund_amount_cents AS refundAmountCents, currency, subtotal_cents AS subtotalCents, amount_total_cents AS amountTotalCents, items_json AS itemsJson, created_at AS createdAt FROM orders ORDER BY created_at DESC LIMIT 100").all();
-    return json({ orders: (result.results || []).map((order) => ({ ...order, items: JSON.parse(order.itemsJson || "[]") })) });
+    return json({ orders: (result.results || []).map((order) => {
+      let items = [];
+      try { const parsed = JSON.parse(order.itemsJson || "[]"); if (Array.isArray(parsed)) items = parsed; }
+      catch { /* A corrupt items snapshot must not break the whole order list. */ }
+      return { ...order, items };
+    }) });
   }
   const refundMatch = path.match(/^\/api\/admin\/orders\/([0-9a-f-]{36})\/refund$/i);
   if (refundMatch && request.method === "POST") {
