@@ -7,13 +7,17 @@ document.addEventListener("DOMContentLoaded", () => {
   const menuButton = document.getElementById("menu-toggle");
   const siteNavigation = document.getElementById("site-nav");
   let activeCategory = "all";
+  // Lowercase each card's search text once instead of on every keystroke.
+  const searchTextByCard = new Map(
+    cards.map((card) => [card, (card.dataset.search || "").toLowerCase()])
+  );
 
   function updateCollectionView() {
     const query = (searchInput?.value || "").trim().toLowerCase();
     let visibleCount = 0;
     cards.forEach((card) => {
       const categoryMatches = activeCategory === "all" || card.dataset.category === activeCategory;
-      const searchMatches = (card.dataset.search || "").toLowerCase().includes(query);
+      const searchMatches = searchTextByCard.get(card).includes(query);
       const visible = categoryMatches && searchMatches;
       card.hidden = !visible;
       if (visible) visibleCount += 1;
@@ -28,20 +32,16 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function bindImageFallback(image) {
-    image.addEventListener("error", () => {
+    const handleImageFailure = () => {
       if (image.matches(".collection-photo")) {
         image.closest(".collection-card")?.classList.add("is-image-missing");
       } else {
         showGalleryFallback(image);
       }
-    }, { once: true });
-    if (image.complete && image.naturalWidth === 0) {
-      if (image.matches(".collection-photo")) {
-        image.closest(".collection-card")?.classList.add("is-image-missing");
-      } else {
-        showGalleryFallback(image);
-      }
-    }
+    };
+    image.addEventListener("error", handleImageFailure, { once: true });
+    // Images that already failed before this script ran never fire "error".
+    if (image.complete && image.naturalWidth === 0) handleImageFailure();
   }
 
   function setNavigationOpen(isOpen, { restoreFocus = false } = {}) {
